@@ -36,6 +36,8 @@ The draft idempotency key is stable for a given n8n execution, node and input it
 
 Keep **Retry On Fail** disabled on Publish. If you receive a timeout or server error, use **Post → Get** with the original post ID and inspect delivery status before sending another publish request. A single response can contain different outcomes for different accounts.
 
+**Scheduled At** uses the workflow time zone when the input has no offset. If the clocks move back and repeat a local time, the earlier occurrence is used. A local time skipped when the clocks move forward must be changed.
+
 Deleting published content, managing comments or direct messages, webhook triggers and retrying failed publication are currently unsupported.
 
 ## Example workflow

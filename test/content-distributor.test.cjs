@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { DateTime } = require('luxon');
 const { NodeApiError, NodeOperationError } = require('n8n-workflow');
 const {
 	ContentDistributor,
@@ -25,6 +26,7 @@ function harness(parameters, responses = [], settings = {}) {
 		getNodeParameter: (name, item, fallback) => params[item][name] ?? fallback,
 		getNode: () => nodeData,
 		getExecutionId: () => settings.executionId ?? 'execution-101',
+		getTimezone: () => settings.timeZone ?? 'UTC',
 		getCredentials: async () => ({ apiKey: fakeKey }),
 		continueOnFail: () => settings.continueOnFail ?? false,
 		helpers: {
@@ -315,6 +317,111 @@ test('check always runs a dry run and preserves the preflight result', async () 
 
 const publish = { resource: 'post', operation: 'publish', postId: 'ready' };
 
+test('scheduled publish interprets local dates in the workflow time zone and preserves explicit zones', async (t) => {
+	t.mock.method(Date, 'now', () => Date.parse('2026-01-01T00:00:00Z'));
+	for (const [label, timeZone, scheduledAt, expected] of [
+		[
+			'Los Angeles winter',
+			'America/Los_Angeles',
+			'2026-12-28T10:00:00',
+			'2026-12-28T18:00:00.000Z',
+		],
+		[
+			'Los Angeles summer',
+			'America/Los_Angeles',
+			'2026-07-28T10:00:00',
+			'2026-07-28T17:00:00.000Z',
+		],
+		[
+			'Los Angeles repeated hour',
+			'America/Los_Angeles',
+			'2026-11-01T01:30:00',
+			'2026-11-01T08:30:00.000Z',
+		],
+		['Shanghai', 'Asia/Shanghai', '2026-12-28T10:00:00', '2026-12-28T02:00:00.000Z'],
+		['explicit UTC', 'Asia/Shanghai', '2026-12-28T10:00:00Z', '2026-12-28T10:00:00Z'],
+		[
+			'explicit offset selects later occurrence',
+			'America/Los_Angeles',
+			'2026-11-01T01:30:00-08:00',
+			'2026-11-01T01:30:00-08:00',
+		],
+		[
+			'Luxon DateTime',
+			'Asia/Shanghai',
+			DateTime.fromISO('2026-12-28T10:00:00-08:00', { setZone: true }),
+			'2026-12-28T10:00:00.000-08:00',
+		],
+		[
+			'JavaScript Date',
+			'America/Los_Angeles',
+			new Date('2026-12-28T10:00:00Z'),
+			'2026-12-28T10:00:00.000Z',
+		],
+	]) {
+		await t.test(label, async () => {
+			const { run, requests } = harness(
+				{ ...publish, publishMode: 'scheduled', scheduledAt },
+				[{ status: 'scheduled' }],
+				{ timeZone },
+			);
+			await run();
+			expectRequest(requests[0], 'POST', '/posts/ready/publish', {
+				body: { scheduledAt: expected, queue: false },
+			});
+		});
+	}
+});
+
+test('scheduled publish rejects skipped local times and checks whether the converted time is in the past', async (t) => {
+	t.mock.method(Date, 'now', () => Date.parse('2026-01-01T04:00:00Z'));
+	const skipped = harness(
+		{ ...publish, publishMode: 'scheduled', scheduledAt: '2026-03-08T02:30:00' },
+		[],
+		{ timeZone: 'America/Los_Angeles' },
+	);
+	await assert.rejects(
+		skipped.run,
+		/does not exist in the workflow time zone \(America\/Los_Angeles\)/,
+	);
+	assert.equal(skipped.requests.length, 0);
+	const past = harness(
+		{ ...publish, publishMode: 'scheduled', scheduledAt: '2026-01-01T10:00:00' },
+		[],
+		{ timeZone: 'Asia/Shanghai' },
+	);
+	await assert.rejects(past.run, /must be in the future/);
+	assert.equal(past.requests.length, 0);
+});
+
+test('draft includes first comment and explicit YouTube options, leaving unset choices out', async () => {
+	const targets = ['x1', 'yt'];
+	for (const [settings, overrides] of [
+		[
+			{ title: 'YouTube title', paidPromotion: 'yes', notifySubscribers: 'no' },
+			{ yt: { title: 'YouTube title', paidPromotion: true, notifySubscribers: false } },
+		],
+		[{ title: '', paidPromotion: '', notifySubscribers: '' }, undefined],
+	]) {
+		const { run, requests } = harness(
+			{
+				...draft,
+				platformTargets: targets,
+				additionalFields: { firstComment: 'First reply' },
+				youtubeSettings: { accounts: [{ accountId: 'yt', ...settings }] },
+			},
+			[{ postId: 'p' }],
+		);
+		await run();
+		assert.deepEqual(requests[0].body, {
+			contentText: draft.contentText,
+			platformTargets: targets,
+			firstComment: 'First reply',
+			...(overrides && { accountOverrides: overrides }),
+		});
+	}
+});
+
 test('publish has mutually exclusive immediate, scheduled and queue modes', async () => {
 	const future = new Date(Date.now() + 86_400_000).toISOString();
 	for (const [mode, body] of [
@@ -462,6 +569,67 @@ test('errors preserve English details and validation paths without leaking crede
 		[0, 1],
 	);
 	assert.equal(results[1].json.postId, 'valid');
+});
+
+test('Check and Publish surface one line per account with missing fields and privacy options', async () => {
+	const response = serviceError(400, {
+		code: 'AGENT_PUBLISH_SETTINGS_REQUIRED',
+		message: 'AGENT_PUBLISH_SETTINGS_REQUIRED',
+		hint: 'Choose the missing settings.',
+		details: {
+			targets: [
+				{
+					accountId: 'tt',
+					accountName: '@example',
+					platform: 'tiktok',
+					missing: ['privacyLevel', { field: 'allowComment', allowed: [true, false] }],
+					creator: { privacyLevels: ['PUBLIC_TO_EVERYONE', 'SELF_ONLY'] },
+				},
+				{
+					accountId: 'yt',
+					platform: 'youtube',
+					missing: { madeForKids: [true, false], paidPromotion: [true, false] },
+				},
+			],
+		},
+	});
+	for (const operation of ['check', 'publish']) {
+		const { run, requests } = harness({ ...publish, operation }, [response]);
+		await assert.rejects(run, (error) => {
+			assert.ok(error instanceof NodeApiError);
+			assert.equal(error.message, 'Choose the missing settings.');
+			assert.deepEqual(error.description.split('\n'), [
+				'AGENT_PUBLISH_SETTINGS_REQUIRED',
+				'TikTok @example: missing privacyLevel, allowComment. Allowed privacy levels: PUBLIC_TO_EVERYONE, SELF_ONLY.',
+				'YouTube yt: missing madeForKids, paidPromotion.',
+			]);
+			return true;
+		});
+		expectRequest(requests[0], 'POST', '/posts/ready/publish', {
+			body: operation === 'check' ? { dryRun: true } : { queue: false },
+		});
+	}
+});
+
+test('validation errors use the hint or a generic title when the API message repeats its code', async () => {
+	const code = 'POST_VALIDATION_FAILED';
+	for (const [hint, expected] of [
+		['Review your draft fields.', 'Review your draft fields.'],
+		[undefined, 'The Content Distributor request failed.'],
+	]) {
+		const response = serviceError(400, {
+			code,
+			message: code,
+			hint,
+			details: { issues: [{ path: ['title'], message: 'Too long' }] },
+		});
+		const { run } = harness(draft, [response]);
+		await assert.rejects(run, (error) => {
+			assert.equal(error.message, expected);
+			assert.equal(error.description, 'POST_VALIDATION_FAILED\ntitle: Too long');
+			return true;
+		});
+	}
 });
 
 test('workflow example requires preflight and explicit form approval before Publish', () => {

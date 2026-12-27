@@ -38,6 +38,33 @@ function issueText(issue: unknown): string {
 	return [field, typeof message === 'string' ? message : ''].filter(Boolean).join(': ');
 }
 
+function singleLine(value: unknown): string {
+	return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+}
+
+function missingFields(missing: unknown): string[] {
+	const fieldName = (entry: unknown) =>
+		singleLine(typeof entry === 'string' ? entry : asObject(entry).field);
+	if (Array.isArray(missing)) return missing.map(fieldName).filter(Boolean);
+	const fields = asObject(missing);
+	const name = fieldName(fields);
+	return name ? [name] : Object.keys(fields).map(singleLine).filter(Boolean);
+}
+
+function missingTargetText(target: unknown): string[] {
+	const { accountId, accountName, platform, missing, creator } = asObject(target);
+	const fields = missingFields(missing);
+	if (!fields.length) return [];
+	const platformName =
+		platform === 'tiktok' ? 'TikTok' : platform === 'youtube' ? 'YouTube' : singleLine(platform);
+	const account = singleLine(accountName) || singleLine(accountId) || 'Unknown account';
+	const label = [platformName, account].filter(Boolean).join(' ');
+	const levels = asObject(creator).privacyLevels;
+	const choices = Array.isArray(levels) ? levels.map(singleLine).filter(Boolean) : [];
+	const allowed = choices.length ? ` Allowed privacy levels: ${choices.join(', ')}.` : '';
+	return [`${label}: missing ${fields.join(', ')}.${allowed}`];
+}
+
 async function apiError(
 	context: RequestContext,
 	cause: unknown,
@@ -69,23 +96,30 @@ async function apiError(
 			error.statusCode,
 	);
 	const code = typeof error.code === 'string' ? error.code : '';
-	const message = asObject(error.userMessage).en ?? error.message;
-	const issues = asObject(error.details).issues;
+	const message = [asObject(error.userMessage).en, error.message].find(
+		(value): value is string =>
+			typeof value === 'string' && !!value.trim() && value.trim() !== code,
+	);
+	const hint = typeof error.hint === 'string' ? error.hint.trim() : '';
+	const { issues, targets } = asObject(error.details);
+	const missing =
+		code === 'AGENT_PUBLISH_SETTINGS_REQUIRED' && Array.isArray(targets)
+			? targets.flatMap(missingTargetText)
+			: [];
 	const uncertain =
 		publishing && (!Number.isFinite(status) || status < 400 || status >= 500 || status === 408);
 	const title = uncertain
 		? 'The publish outcome is unknown. Use Post → Get with the same post ID before sending another publish request.'
-		: typeof message === 'string' && message
-			? message
-			: 'The Content Distributor request failed.';
+		: message || hint || 'The Content Distributor request failed.';
 	const description = [
 		code,
-		uncertain && typeof message === 'string' ? message : '',
-		typeof error.hint === 'string' ? error.hint : '',
+		uncertain ? message : '',
+		hint,
 		...(Array.isArray(issues) ? issues.map(issueText) : []),
+		...missing,
 		typeof error.fixUrl === 'string' ? `Review: ${error.fixUrl}` : '',
 	]
-		.filter(Boolean)
+		.filter((line) => line && line.trim() !== title.trim())
 		.join('\n');
 	return new NodeApiError(context.getNode(), {} as JsonObject, {
 		itemIndex,

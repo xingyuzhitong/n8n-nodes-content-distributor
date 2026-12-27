@@ -39,6 +39,8 @@ const booleanSettings = [
 	'commercialContent',
 	'musicUsageConfirmed',
 	'madeForKids',
+	'paidPromotion',
+	'notifySubscribers',
 ];
 
 function accountOverrides(platformTargets: string[], groups: unknown[]): IDataObject {
@@ -93,7 +95,7 @@ async function createDraft(context: IExecuteFunctions, itemIndex: number) {
 
 	const fields = asObject(parameter('additionalFields', {}));
 	const body: IDataObject = { contentText, platformTargets };
-	for (const name of ['description', 'title']) {
+	for (const name of ['description', 'firstComment', 'title']) {
 		if (typeof fields[name] === 'string' && fields[name]) body[name] = fields[name];
 	}
 	for (const name of ['mediaIds', 'hashtags']) {
@@ -223,6 +225,73 @@ async function getPosts(context: IExecuteFunctions, itemIndex: number): Promise<
 	}
 }
 
+function dateObjectToISO(value: unknown): unknown {
+	if (Object.prototype.toString.call(value) === '[object Date]') {
+		return Number.isFinite(Date.prototype.getTime.call(value))
+			? Date.prototype.toISOString.call(value)
+			: null;
+	}
+	if (value && typeof value === 'object' && 'toISO' in value && typeof value.toISO === 'function') {
+		return value.toISO();
+	}
+	return value;
+}
+
+function zoneOffset(formatter: Intl.DateTimeFormat, timestamp: number): number {
+	const name = formatter
+		.formatToParts(timestamp)
+		.find(({ type }) => type === 'timeZoneName')?.value;
+	if (name === 'GMT') return 0;
+	const offset = /^GMT([+-])(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(name ?? '');
+	if (!offset) throw new InvalidInput('Could not determine the workflow time zone offset.');
+	const [, sign, hours, minutes, seconds = '0'] = offset;
+	return (
+		(sign === '-' ? -1 : 1) * (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000
+	);
+}
+
+function workflowTimeToISO(wallTime: number, timeZone: string): string {
+	const formatter = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' });
+	// Test the offsets on both sides of a possible transition and keep only round trips.
+	const day = 24 * 60 * 60 * 1000;
+	const offsets = [wallTime - day, wallTime, wallTime + day].map((time) =>
+		zoneOffset(formatter, time),
+	);
+	const candidates = offsets
+		.map((offset) => wallTime - offset)
+		.filter((time) => time + zoneOffset(formatter, time) === wallTime);
+	if (!candidates.length) {
+		throw new InvalidInput(
+			`Scheduled At does not exist in the workflow time zone (${timeZone}) because the clocks move forward. Choose a different time.`,
+		);
+	}
+	return new Date(Math.min(...candidates)).toISOString();
+}
+
+function scheduledDate(value: unknown, timeZone: string): string {
+	const text = dateObjectToISO(value);
+	const parts =
+		typeof text === 'string'
+			? /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(
+					text,
+				)
+			: null;
+	if (!parts || typeof text !== 'string')
+		throw new InvalidInput('Enter a valid date and time for Scheduled At.');
+	const [, minute, seconds = '00', fraction = '', offset] = parts;
+	const wallISO = `${minute.toUpperCase()}:${seconds}.${fraction.padEnd(3, '0').slice(0, 3)}Z`;
+	const wallTime = Date.parse(wallISO);
+	if (!Number.isFinite(wallTime) || new Date(wallTime).toISOString() !== wallISO) {
+		throw new InvalidInput('Enter a valid date and time for Scheduled At.');
+	}
+	const scheduledAt = offset ? text : workflowTimeToISO(wallTime, timeZone);
+	const timestamp = Date.parse(scheduledAt);
+	if (!Number.isFinite(timestamp))
+		throw new InvalidInput('Enter a valid time zone offset for Scheduled At.');
+	if (timestamp <= Date.now()) throw new InvalidInput('Scheduled At must be in the future.');
+	return scheduledAt;
+}
+
 function publishBody(context: IExecuteFunctions, itemIndex: number): IDataObject {
 	// A later item can fail after earlier items publish. Disable n8n retries for the entire node.
 	if (context.getNode().retryOnFail) {
@@ -232,13 +301,10 @@ function publishBody(context: IExecuteFunctions, itemIndex: number): IDataObject
 	if (mode === 'now') return { queue: false };
 	if (mode === 'queue') return { queue: true };
 	if (mode === 'scheduled') {
-		const scheduledAt = requiredText(
+		const scheduledAt = scheduledDate(
 			context.getNodeParameter('scheduledAt', itemIndex),
-			'Scheduled At',
+			context.getTimezone(),
 		);
-		if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(scheduledAt) || !(Date.parse(scheduledAt) > Date.now())) {
-			throw new InvalidInput('Scheduled At must be a future ISO 8601 time with a time zone.');
-		}
 		return { scheduledAt, queue: false };
 	}
 	throw new InvalidInput('Choose Immediately, At a Specified Time or Add to Queue.');

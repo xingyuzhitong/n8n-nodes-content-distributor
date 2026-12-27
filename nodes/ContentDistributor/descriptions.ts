@@ -122,6 +122,11 @@ const draftOptions: INodeProperties = {
 	placeholder: 'Add Field',
 	options: [
 		text('Description', 'description', 'Separate description for platforms that support it'),
+		text(
+			'First Comment',
+			'firstComment',
+			'First reply after publication. Applies only to X, Bluesky, and Mastodon.',
+		),
 		text('Hashtags', 'hashtags', 'Comma-separated hashtags without the # prefix'),
 		text(
 			'Idempotency Key',
@@ -179,11 +184,18 @@ const youtubeSettings = accountSettings(
 	'youtubeAccounts',
 	[
 		booleanChoice('Made for Kids', 'madeForKids'),
+		booleanChoice('Notify Subscribers', 'notifySubscribers'),
+		booleanChoice(
+			'Paid Promotion',
+			'paidPromotion',
+			'Choose Yes if the video contains a sponsorship, paid promotion, or endorsement',
+		),
 		choice('Privacy Level', 'privacyLevel', [
 			option('Private', 'private'),
 			option('Public', 'public'),
 			option('Unlisted', 'unlisted'),
 		]),
+		text('Title', 'title', 'Title for this YouTube account'),
 	],
 );
 
@@ -205,7 +217,8 @@ const scheduledAt: INodeProperties = {
 	type: 'dateTime',
 	default: '',
 	required: true,
-	description: 'A future date and time. Expressions must include a time zone offset or Z.',
+	description:
+		'A future date and time. Times without an offset use the workflow time zone. If the clock repeats an hour, the earlier occurrence is used.',
 	displayOptions: {
 		show: { resource: ['post'], operation: ['publish'], publishMode: ['scheduled'] },
 	},
