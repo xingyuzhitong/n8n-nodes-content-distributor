@@ -4,7 +4,7 @@ Use this community node to upload media, draft social posts, check whether targe
 
 ## Installation
 
-After the package is available on npm, open **Settings → Community Nodes → Install** on a self-hosted n8n instance that allows community packages. Enter `@xingyuzhitong/n8n-nodes-content-distributor`. Availability through the n8n node picker depends on n8n verification.
+Open **Settings → Community Nodes → Install** on a self-hosted n8n instance that allows community packages. Enter `@xingyuzhitong/n8n-nodes-content-distributor`. Availability through the n8n node picker depends on n8n verification.
 
 ## Credentials
 
@@ -39,6 +39,14 @@ Keep **Retry On Fail** disabled on Publish. If you receive a timeout or server e
 **Scheduled At** uses the workflow time zone when the input has no offset. If the clocks move back and repeat a local time, the earlier occurrence is used. A local time skipped when the clocks move forward must be changed.
 
 Deleting published content, managing comments or direct messages, webhook triggers and retrying failed publication are currently unsupported.
+
+## Use with an AI Agent
+
+1. Add an **AI Agent** and connect a chat model. From the agent’s **Tools** connector, add **ZHITONG Content Distributor** and select your Content Distributor credential.
+2. Set **Resource** and **Operation** for each connected tool and name it for that action, such as **Get Post Status**. For **Post → Get**, allow the agent to fill **Post ID** with `{{ $fromAI('postId', 'Content Distributor post ID', 'string') }}` or provide a fixed ID. Ask the agent for the status of that post, then inspect the tool result for per-account delivery statuses.
+3. Connect **Publish** through [n8n human review](https://docs.n8n.io/build/integrate-ai/ai-examples/human-in-the-loop-for-tools). The user must approve publishing the specific content before the tool runs, including the target accounts and timing. Use a test key to rehearse and review the draft at its `reviewUrl`.
+
+On self-hosted n8n, keep `N8N_COMMUNITY_PACKAGES_ENABLED=true`. If your installation requires enabling unverified community packages for this package, set `N8N_UNVERIFIED_PACKAGES_ENABLED=true`. On n8n versions that gate community tools separately, set `N8N_COMMUNITY_PACKAGES_ALLOW_TOOL_USAGE=true` and restart n8n. See [n8n node environment settings](https://docs.n8n.io/deploy/host-n8n/configure-n8n/basic-configuration/use-environment-variables/nodes) and [n8n’s community tool setting](https://github.com/n8n-io/n8n/issues/12593).
 
 ## Example workflow
 

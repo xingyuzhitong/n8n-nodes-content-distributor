@@ -1,7 +1,12 @@
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
-function operation(name: string, value: string, action: string): INodePropertyOptions {
-	return { name, value, action };
+function operation(
+	name: string,
+	value: string,
+	action: string,
+	description: string,
+): INodePropertyOptions {
+	return { name, value, action, description };
 }
 
 function operations(
@@ -246,28 +251,75 @@ export const properties: INodeProperties[] = [
 		options: [option('Account', 'account'), option('Media', 'media'), option('Post', 'post')],
 		default: 'post',
 	},
-	operations('account', [operation('Get Many', 'getMany', 'Get many accounts')], 'getMany'),
+	operations(
+		'account',
+		[
+			operation(
+				'Get Many',
+				'getMany',
+				'Get many accounts',
+				'List connected accounts. Use each returned id as a target account ID when creating a draft.',
+			),
+		],
+		'getMany',
+	),
 	operations(
 		'media',
 		[
-			operation('Import From URL', 'importFromUrl', 'Import media from a URL'),
-			operation('Upload', 'upload', 'Upload a binary file'),
+			operation(
+				'Import From URL',
+				'importFromUrl',
+				'Import media from a URL',
+				'Import a file from an authorized HTTPS URL. If the status is processing, check with the same URL. Use the mediaId when the status is ready.',
+			),
+			operation(
+				'Upload',
+				'upload',
+				'Upload a binary file',
+				'Upload a file already present in the incoming binary field and return its mediaId.',
+			),
 		],
 		'upload',
 	),
 	operations(
 		'post',
 		[
-			operation('Cancel Schedule', 'cancelSchedule', 'Cancel a scheduled post'),
-			operation('Check', 'check', 'Check a draft without publishing'),
-			operation('Create Draft', 'createDraft', 'Create a draft'),
-			operation('Get', 'get', 'Get a post'),
-			operation('Get Many', 'getMany', 'Get many posts'),
-			{
-				...operation('Publish', 'publish', 'Publish or schedule a draft'),
-				description:
-					'Run only after the user approves publishing this specific draft. Keep Retry On Fail disabled.',
-			},
+			operation(
+				'Cancel Schedule',
+				'cancelSchedule',
+				'Cancel a scheduled post',
+				'Cancel a scheduled post by its ID before publishing starts. Use only after the user approves cancelling this specific schedule.',
+			),
+			operation(
+				'Check',
+				'check',
+				'Check a draft without publishing',
+				'Run a dry run for this post ID. Read allReady and preflight for readiness and missing settings.',
+			),
+			operation(
+				'Create Draft',
+				'createDraft',
+				'Create a draft',
+				'Save content for the selected account IDs. Return postId for checking and reviewUrl for human review.',
+			),
+			operation(
+				'Get',
+				'get',
+				'Get a post',
+				'Read one post and its per-account delivery statuses. Use the same post ID to check an uncertain publish outcome.',
+			),
+			operation(
+				'Get Many',
+				'getMany',
+				'Get many posts',
+				'List posts newest first. Each returned id can be used with Get.',
+			),
+			operation(
+				'Publish',
+				'publish',
+				'Publish or schedule a draft',
+				'Call only after the user explicitly approves publishing this specific content. Keep Retry On Fail disabled. If the outcome is uncertain, use Get with the same post ID.',
+			),
 		],
 		'createDraft',
 	),
@@ -324,7 +376,14 @@ export const properties: INodeProperties[] = [
 	...fields(
 		'post',
 		['cancelSchedule', 'check', 'get', 'publish'],
-		[text('Post ID', 'postId', 'ID returned by Create Draft', true)],
+		[
+			text(
+				'Post ID',
+				'postId',
+				'Content Distributor post ID. Use postId from Create Draft or id from Get or Get Many.',
+				true,
+			),
+		],
 	),
 	...fields(
 		'post',
@@ -332,7 +391,7 @@ export const properties: INodeProperties[] = [
 		[
 			{
 				displayName:
-					'Publish Only After the User Approves This Draft. Keep Retry On Fail Disabled.',
+					'Publish or Schedule Only After the User Explicitly Approves Publishing This Specific Content. Keep Retry On Fail Disabled.',
 				name: 'publishNotice',
 				type: 'notice',
 				default: '',

@@ -39,13 +39,13 @@ export class ContentDistributor implements INodeType {
 		group: ['transform'],
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
-		description: 'Manage social posts and media with ZHITONG Content Distributor',
+		description:
+			'Manage social posts and media. Publish or schedule only after the user explicitly approves publishing this specific content.',
 		defaults: { name: 'ZHITONG Content Distributor' },
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
 		credentials: [{ name: 'contentDistributorApi', required: true }],
-		// Keep publishing in workflows where users can add a review step.
-		usableAsTool: undefined,
+		usableAsTool: true,
 		properties,
 	};
 

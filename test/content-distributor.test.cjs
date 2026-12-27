@@ -13,6 +13,34 @@ const base = 'https://app.xingyuzhitong.com/api/agent/v1';
 const fakeKey = 'mock-credential-value';
 const node = new ContentDistributor();
 
+test('the node advertises AI tool use and documents output IDs and approval before write actions', () => {
+	assert.equal(node.description.usableAsTool, true);
+	assert.match(
+		node.description.description,
+		/explicitly approves publishing this specific content/,
+	);
+	const operation = (resource, value) =>
+		node.description.properties
+			.find(
+				(property) =>
+					property.name === 'operation' && property.displayOptions.show.resource.includes(resource),
+			)
+			.options.find((option) => option.value === value);
+	assert.match(
+		operation('post', 'publish').description,
+		/explicitly approves publishing this specific content/,
+	);
+	assert.match(operation('post', 'publish').description, /Get with the same post ID/);
+	assert.match(
+		operation('post', 'cancelSchedule').description,
+		/approves cancelling this specific schedule/,
+	);
+	assert.match(operation('post', 'createDraft').description, /postId.*reviewUrl/);
+	assert.match(operation('post', 'check').description, /allReady and preflight/);
+	assert.match(operation('post', 'get').description, /per-account delivery statuses/);
+	assert.match(operation('account', 'getMany').description, /returned id/);
+});
+
 function harness(parameters, responses = [], settings = {}) {
 	const requests = [];
 	const nodeData = {
