@@ -1,0 +1,313 @@
+{
+  "name": "Review and publish a draft with ZHITONG Content Distributor",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "0aec1037-8224-41fe-a0e7-6e117e8f23ab",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "post",
+        "operation": "createDraft",
+        "contentText": "Replace this text with your reviewed draft.",
+        "platformTargets": [
+          "REPLACE_WITH_ACCOUNT_ID"
+        ]
+      },
+      "id": "324b444f-70d5-4ced-b9a8-e0aee60b425c",
+      "name": "Create Draft",
+      "type": "@xingyuzhitong/n8n-nodes-content-distributor.contentDistributor",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "post",
+        "operation": "check",
+        "postId": "={{ $('Create Draft').first().json.postId }}"
+      },
+      "id": "c7348ce0-78fb-4c6e-8225-7f7675ffdff8",
+      "name": "Check",
+      "type": "@xingyuzhitong/n8n-nodes-content-distributor.contentDistributor",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9f0ff16f-4fcf-457f-b2bd-47c889211414",
+              "leftValue": "={{ $json.allReady }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "75b36767-6226-4a87-89a3-4cf7c44a0d26",
+      "name": "All Targets Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c8b22148-7829-47e8-a388-79796acd609f",
+              "name": "draftReviewUrl",
+              "value": "={{ $('Create Draft').first().json.reviewUrl }}",
+              "type": "string"
+            },
+            {
+              "id": "6e20ebd9-8a15-4334-842c-49eb932eaa68",
+              "name": "approvalFormUrl",
+              "value": "={{ $execution.resumeFormUrl }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7b0ad062-6f33-4360-b782-1e74c3f67b88",
+      "name": "Review Links",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "incomingAuthentication": "basicAuth",
+        "formTitle": "Approve this draft for publication?",
+        "formDescription": "Open the draft review URL from Review Links. Review the accounts, content, media and settings in Content Distributor, and inspect the Check result in this workflow. Approve only if you want this exact draft published.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Reject"
+                  },
+                  {
+                    "option": "Approve"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e268dbea-1c61-466e-aaa1-b02180d0d947",
+      "name": "Human Approval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        0
+      ],
+      "webhookId": "c83f2fc1-db31-4d85-b7ab-58e7ad1e55e3"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fa538886-3c8f-4bfd-b94b-794853837cd1",
+              "leftValue": "={{ $json.Decision }}",
+              "rightValue": "Approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a728944d-b2df-482d-ab3a-6041c8e266a9",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "post",
+        "operation": "publish",
+        "postId": "={{ $('Create Draft').first().json.postId }}",
+        "publishMode": "now"
+      },
+      "id": "33a784a4-ef2e-4798-b789-997ac6c1813a",
+      "name": "Publish",
+      "type": "@xingyuzhitong/n8n-nodes-content-distributor.contentDistributor",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ],
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "resource": "post",
+        "operation": "get",
+        "postId": "={{ $('Create Draft').first().json.postId }}",
+        "wait": 25,
+        "summary": true
+      },
+      "id": "b3179631-5df3-47f2-95fb-afc0f2872dad",
+      "name": "Get Result",
+      "type": "@xingyuzhitong/n8n-nodes-content-distributor.contentDistributor",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Create Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Draft": {
+      "main": [
+        [
+          {
+            "node": "Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check": {
+      "main": [
+        [
+          {
+            "node": "All Targets Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All Targets Ready?": {
+      "main": [
+        [
+          {
+            "node": "Review Links",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Review Links": {
+      "main": [
+        [
+          {
+            "node": "Human Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Human Approval": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Publish",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Publish": {
+      "main": [
+        [
+          {
+            "node": "Get Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
