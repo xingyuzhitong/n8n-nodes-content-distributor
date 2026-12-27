@@ -1,0 +1,14 @@
+{
+  "node": "@xingyuzhitong/n8n-nodes-content-distributor.contentDistributor",
+  "nodeVersion": "1.0",
+  "codexVersion": "1.0",
+  "categories": ["Marketing & Content", "Communication"],
+  "resources": {
+    "credentialDocumentation": [
+      { "url": "https://app.xingyuzhitong.com/developers" }
+    ],
+    "primaryDocumentation": [
+      { "url": "https://app.xingyuzhitong.com/developers" }
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "@xingyuzhitong/n8n-nodes-content-distributor",
+  "version": "0.1.0",
+  "description": "Create, check, schedule, and publish social posts with ZHITONG Content Distributor.",
+  "license": "MIT",
+  "homepage": "https://app.xingyuzhitong.com/developers",
+  "keywords": ["n8n-community-node-package", "social-media", "publishing"],
+  "author": { "name": "Hanwen Hu", "email": "dev@xingyuzhitong.com" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HUHANWEN09/n8n-nodes-content-distributor"
+  },
+  "scripts": {
+    "build": "n8n-node build",
+    "lint": "n8n-node lint",
+    "test": "node --test test/*.test.cjs"
+  },
+  "files": ["dist", "examples"],
+  "publishConfig": { "access": "public", "provenance": true },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": ["dist/credentials/ContentDistributorApi.credentials.js"],
+    "nodes": ["dist/nodes/ContentDistributor/ContentDistributor.node.js"]
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "1.8.1",
+    "eslint": "9.32.0",
+    "prettier": "3.6.2",
+    "typescript": "5.9.2"
+  },
+  "peerDependencies": { "n8n-workflow": "*" }
+}
