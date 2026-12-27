@@ -52,17 +52,27 @@ async function apiError(
 		// Credential resolution itself can fail; do not expose the transport error.
 	}
 	const failure = asObject(cause);
-	const response = asObject(failure.response);
-	const envelope = parseBody(response.data ?? failure.body ?? failure.error ?? response.body);
+	const response = asObject(failure.response ?? asObject(failure.cause).response);
+	const envelope = parseBody(
+		response.data ??
+			asObject(failure.context).data ??
+			failure.body ??
+			failure.error ??
+			response.body,
+	);
 	const error = asObject(envelope.error ?? envelope);
 	const status = Number(
-		response.status ?? response.statusCode ?? failure.statusCode ?? error.statusCode,
+		response.status ??
+			response.statusCode ??
+			failure.statusCode ??
+			failure.httpCode ??
+			error.statusCode,
 	);
 	const code = typeof error.code === 'string' ? error.code : '';
 	const message = asObject(error.userMessage).en ?? error.message;
 	const issues = asObject(error.details).issues;
 	const uncertain =
-		publishing && (!Number.isFinite(status) || status >= 500 || status === 408 || status === 504);
+		publishing && (!Number.isFinite(status) || status < 400 || status >= 500 || status === 408);
 	const title = uncertain
 		? 'The publish outcome is unknown. Use Post → Get with the same post ID before sending another publish request.'
 		: typeof message === 'string' && message
@@ -110,16 +120,25 @@ export async function request(
 		body,
 		headers,
 		json: true,
+		// Read HTTP errors ourselves so credential handling cannot refresh and resend on a 401.
+		returnFullResponse: true,
+		ignoreHttpStatusErrors: true,
 		timeout: 35_000,
 		disableFollowRedirect: true,
 	};
+	let response: IDataObject;
 	try {
-		return asObject(
+		response = asObject(
 			await context.helpers.httpRequestWithAuthentication.call(context, credentialName, options),
 		);
 	} catch (cause) {
 		throw await apiError(context, cause, itemIndex, publishing);
 	}
+	const status = Number(response.statusCode);
+	if (!Number.isInteger(status) || status < 200 || status >= 300) {
+		throw await apiError(context, response, itemIndex, publishing);
+	}
+	return parseBody(response.body);
 }
 
 export async function uploadFile(

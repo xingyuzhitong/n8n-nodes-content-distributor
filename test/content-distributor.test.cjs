@@ -30,7 +30,10 @@ function harness(parameters, responses = [], settings = {}) {
 		helpers: {
 			async httpRequestWithAuthentication(credential, options) {
 				assert.equal(credential, 'contentDistributorApi');
-				return respond(options, 'authenticated');
+				assert.equal(options.returnFullResponse, true);
+				assert.equal(options.ignoreHttpStatusErrors, true);
+				const result = respond(options, 'authenticated');
+				return result?.statusCode ? result : { statusCode: 200, body: result };
 			},
 			async httpRequest(options) {
 				return respond(options, 'plain');
@@ -334,10 +337,7 @@ test('publish blocks n8n Retry On Fail before any publish request', async () => 
 });
 
 function serviceError(status, error) {
-	return Object.assign(new Error('Raw request error'), {
-		response: { status, data: { error } },
-		config: { headers: { Authorization: 'Bearer ' + fakeKey } },
-	});
+	return { statusCode: status, body: { error } };
 }
 
 test('publish timeout and 5xx make a single request and direct the user to Get', async () => {
@@ -353,6 +353,39 @@ test('publish timeout and 5xx make a single request and direct the user to Get',
 		);
 		assert.equal(requests.length, 1);
 	}
+});
+
+test('publish handles a 401 response without invoking the helper again', async () => {
+	const { run, requests } = harness(publish, [
+		serviceError(401, { code: 'API_KEY_INVALID', message: 'The API key is invalid.' }),
+	]);
+	await assert.rejects(run, { message: 'The API key is invalid.' });
+	assert.equal(requests.length, 1);
+});
+
+test('wrapped n8n request errors preserve structured API details', async () => {
+	const raw = Object.assign(new Error('Raw HTTP client error'), {
+		response: {
+			status: 400,
+			data: {
+				error: {
+					code: 'POST_VALIDATION_FAILED',
+					message: 'Check your input.',
+					details: { issues: [{ path: ['platformTargets'], message: 'Select a target' }] },
+				},
+			},
+		},
+		config: { headers: { Authorization: 'Bearer ' + fakeKey } },
+	});
+	const { context } = harness(draft);
+	const wrapped = new NodeApiError(context.getNode(), raw, { httpCode: '400' });
+	const { run } = harness(draft, [wrapped]);
+	await assert.rejects(run, (error) => {
+		assert.equal(error.message, 'Check your input.');
+		assert.match(error.description, /platformTargets: Select a target/);
+		assert.ok(!JSON.stringify(error).includes(fakeKey));
+		return true;
+	});
 });
 
 test('post get includes summary and wait up to 25 seconds and rejects values above 25', async () => {
